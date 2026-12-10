@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>PS4 14.04 WebKit Lab</title>
+  <style>
+    :root {
+      --bg:#10151f; --panel:#192333; --panel2:#202d40;
+      --text:#edf3fb; --muted:#a9b8ca; --accent:#65a8ff;
+      --ok:#55d69e; --warn:#ffcc66; --bad:#ff7777; --line:#34445b;
+    }
+    * { box-sizing:border-box; }
+    body {
+      margin:0; padding:22px; background:var(--bg); color:var(--text);
+      font:16px/1.5 Arial,Helvetica,sans-serif;
+    }
+    main { max-width:960px; margin:auto; }
+    header, section {
+      background:var(--panel); border:1px solid var(--line);
+      border-radius:12px; padding:18px; margin-bottom:16px;
+    }
+    h1 { margin:0 0 6px; font-size:26px; }
+    h2 { margin:0 0 12px; font-size:19px; }
+    p { color:var(--muted); margin:7px 0; }
+    .tag {
+      display:inline-block; border:1px solid var(--line); border-radius:99px;
+      padding:3px 10px; color:var(--accent); font-size:13px; margin:4px 5px 0 0;
+    }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; }
+    .item { background:var(--panel2); border-radius:9px; padding:12px; min-width:0; }
+    .name { color:var(--muted); font-size:13px; }
+    .value { font-weight:bold; overflow-wrap:anywhere; margin-top:4px; }
+    .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+    button {
+      background:#2868b7; color:white; border:0; border-radius:8px;
+      padding:11px 15px; font-size:15px; margin:6px 6px 0 0;
+    }
+    button.secondary { background:#3a4a60; }
+    pre {
+      white-space:pre-wrap; overflow-wrap:anywhere; background:#0b1018;
+      border:1px solid var(--line); border-radius:8px; padding:12px;
+      max-height:320px; overflow:auto; color:#d8e5f5; font-size:13px;
+    }
+    footer { color:var(--muted); font-size:12px; text-align:center; padding:8px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PS4 14.04 — WebKit Research Lab</h1>
+    <p>Laboratorio de diagnóstico del navegador. Solo consulta capacidades del navegador;
+       no contiene exploits, payloads ni modificaciones del sistema.</p>
+    <span class="tag">PS4 Slim CUH-2215</span>
+    <span class="tag">Firmware objetivo: 14.04</span>
+    <span class="tag">Diagnóstico local</span>
+  </header>
+
+  <section>
+    <h2>Resumen del entorno</h2>
+    <div class="grid">
+      <div class="item"><div class="name">User-Agent</div><div class="value" id="ua">Consultando…</div></div>
+      <div class="item"><div class="name">Plataforma</div><div class="value" id="platform">Consultando…</div></div>
+      <div class="item"><div class="name">Idioma</div><div class="value" id="language">Consultando…</div></div>
+      <div class="item"><div class="name">Resolución de pantalla</div><div class="value" id="screen">Consultando…</div></div>
+      <div class="item"><div class="name">Núcleos lógicos (si está disponible)</div><div class="value" id="cores">Consultando…</div></div>
+      <div class="item"><div class="name">Memoria reportada (si está disponible)</div><div class="value" id="memory">Consultando…</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Pruebas de APIs</h2>
+    <div class="grid" id="tests"></div>
+    <button id="rerun">Volver a ejecutar pruebas</button>
+  </section>
+
+  <section>
+    <h2>WebGL</h2>
+    <div class="grid">
+      <div class="item"><div class="name">WebGL 1</div><div class="value" id="webgl1">Pendiente</div></div>
+      <div class="item"><div class="name">WebGL 2</div><div class="value" id="webgl2">Pendiente</div></div>
+      <div class="item"><div class="name">Renderer (si el navegador lo permite)</div><div class="value" id="renderer">No disponible</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Registro de diagnóstico</h2>
+    <p>Los resultados se muestran aquí y no se envían a ningún servidor.</p>
+    <button id="copy">Copiar informe</button>
+    <button class="secondary" id="download">Guardar informe .txt</button>
+    <button class="secondary" id="clear">Limpiar registro</button>
+    <pre id="log" aria-live="polite"></pre>
+  </section>
+
+  <footer>PS4-14.04-KernelLab · Herramienta informativa · No realiza jailbreak</footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var logLines = [];
+  var $ = function (id) { return document.getElementById(id); };
+
+  function log(message) {
+    var line = "[" + new Date().toISOString() + "] " + message;
+    logLines.push(line);
+    $("log").textContent = logLines.join("\n");
+  }
+
+  function setText(id, value) {
+    $(id).textContent = value;
+  }
+
+  function addTest(name, available, detail) {
+    var card = document.createElement("div");
+    card.className = "item";
+    var title = document.createElement("div");
+    title.className = "name";
+    title.textContent = name;
+    var result = document.createElement("div");
+    result.className = "value " + (available ? "ok" : "warn");
+    result.textContent = (available ? "Disponible" : "No disponible") +
+      (detail ? " — " + detail : "");
+    card.appendChild(title);
+    card.appendChild(result);
+    $("tests").appendChild(card);
+    log(name + ": " + (available ? "disponible" : "no disponible") +
+        (detail ? " (" + detail + ")" : ""));
+  }
+
+  function testWebGL(kind, id) {
+    var canvas = document.createElement("canvas");
+    var gl = null;
+    try {
+      gl = canvas.getContext(kind);
+      if (!gl) {
+        setText(id, "No disponible");
+        return null;
+      }
+      setText(id, "Disponible");
+      return gl;
+    } catch (e) {
+      setText(id, "Error: " + e.message);
+      log(kind + " error: " + e.message);
+      return null;
+    }
+  }
+
+  function run() {
+    $("tests").textContent = "";
+    logLines = [];
+    setText("ua", navigator.userAgent || "No disponible");
+    setText("platform", navigator.platform || "No disponible");
+    setText("language", navigator.language || "No disponible");
+    setText("screen", screen.width + " × " + screen.height +
+      " · DPR " + (window.devicePixelRatio || "N/D"));
+    setText("cores", navigator.hardwareConcurrency || "No expuesto");
+    setText("memory", navigator.deviceMemory ?
+      navigator.deviceMemory + " GB aprox." : "No expuesta");
+
+    log("Inicio de diagnóstico");
+    log("User-Agent: " + (navigator.userAgent || "No disponible"));
+    log("Aviso: el User-Agent no confirma por sí solo el firmware instalado.");
+
+    addTest("JavaScript", true, "el script está ejecutándose");
+    addTest("Promises", typeof Promise !== "undefined");
+    addTest("Fetch API", typeof fetch === "function");
+    addTest("WebAssembly", typeof WebAssembly === "object");
+    addTest("SharedArrayBuffer", typeof SharedArrayBuffer === "function",
+      typeof SharedArrayBuffer === "function" ?
+        "presente; no implica que esté habilitado para memoria compartida" : "");
+    addTest("BigInt", typeof BigInt === "function");
+    addTest("Web Workers", typeof Worker === "function");
+    addTest("IndexedDB", typeof indexedDB !== "undefined");
+    addTest("Service Worker", "serviceWorker" in navigator);
+    addTest("requestAnimationFrame", typeof requestAnimationFrame === "function");
+    addTest("Crypto.getRandomValues",
+      !!(window.crypto && typeof crypto.getRandomValues === "function"));
+
+    var gl1 = testWebGL("webgl", "webgl1");
+    var gl2 = testWebGL("webgl2", "webgl2");
+    var gl = gl2 || gl1;
+    var renderer = "No disponible";
+    if (gl) {
+      try {
+        var ext = gl.getExtension("WEBGL_debug_renderer_info");
+        if (ext) {
+          renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || renderer;
+        } else {
+          renderer = gl.getParameter(gl.RENDERER) || renderer;
+        }
+      } catch (e) {
+        renderer = "Bloqueado por el navegador";
+      }
+    }
+    setText("renderer", renderer);
+    log("WebGL renderer: " + renderer);
+    log("Fin de las pruebas");
+  }
+
+  window.addEventListener("error", function (event) {
+    log("Error JavaScript: " + (event.message || "desconocido") +
+      " en " + (event.filename || "archivo desconocido") +
+      ":" + (event.lineno || "?"));
+  });
+
+  window.addEventListener("unhandledrejection", function (event) {
+    log("Promesa rechazada: " + String(event.reason));
+  });
+
+  $("rerun").addEventListener("click", run);
+  $("copy").addEventListener("click", function () {
+    var report = logLines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(report).then(function () {
+        log("Informe copiado al portapapeles.");
+      }).catch(function () {
+        log("No se pudo copiar; usa Guardar informe.");
+      });
+    } else {
+      log("Portapapeles no disponible en este navegador; usa Guardar informe.");
+    }
+  });
+  $("download").addEventListener("click", function () {
+    var report = [
+      "PS4 14.04 WebKit Research Lab",
+      "User-Agent: " + navigator.userAgent,
+      "Plataforma: " + navigator.platform,
+      "",
+      logLines.join("\n")
+    ].join("\n");
+    var blob = new Blob([report], {type:"text/plain;charset=utf-8"});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "ps4-14.04-diagnostic.txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+  $("clear").addEventListener("click", function () {
+    logLines = [];
+    $("log").textContent = "";
+  });
+
+  run();
+}());
+</script>
+</body>
+</html>
