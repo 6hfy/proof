@@ -1,186 +1,217 @@
-<!doctype html>
+from pathlib import Path
+import zipfile, textwrap, json, os
+
+base = Path("/mnt/data/PS4-14.04-Research")
+(base / "lab").mkdir(parents=True, exist_ok=True)
+(base / "data").mkdir(exist_ok=True)
+(base / "docs").mkdir(exist_ok=True)
+
+readme = """# PS4-14.04-Research
+
+Laboratorio de documentación y diagnóstico no invasivo para una PS4 Slim CUH-2215 con firmware 14.04.
+
+## Objetivo
+- Registrar capacidades observables del navegador.
+- Mantener un inventario de fuentes, firmware y artefactos.
+- Documentar conceptos de Orbis OS sin asumir offsets ni estructuras no verificadas.
+- Comparar afirmaciones públicas con evidencia reproducible.
+
+## Seguridad
+Este proyecto NO contiene exploits, payloads, parches de kernel ni código para obtener privilegios.
+No ejecutes binarios, scripts o archivos de terceros en la consola solo porque un README afirme compatibilidad.
+No actualices el firmware si tu objetivo es conservar el estado actual para investigación.
+
+## Estructura
+- `lab/index.html`: diagnóstico de APIs del navegador; no modifica el sistema.
+- `data/offsets-template.csv`: plantilla para registrar offsets con procedencia y nivel de confianza.
+- `docs/research-log.md`: bitácora de investigación.
+- `docs/source-review.md`: evaluación inicial de las fuentes.
+
+## Uso del laboratorio
+Abre `lab/index.html` desde un servidor local HTTPS/HTTP o una página estática de confianza. El laboratorio no necesita acceso a Internet para ejecutar las pruebas básicas. Algunas APIs pueden estar bloqueadas por el navegador de PS4; eso no demuestra por sí solo una vulnerabilidad.
+
+## Estados de evidencia
+- `UNVERIFIED`: afirmación sin evidencia suficiente.
+- `OBSERVED`: observación registrada, todavía no reproducida independientemente.
+- `REPRODUCED`: resultado repetido con procedimiento documentado.
+- `CONFIRMED`: corroborado por fuentes independientes y evidencia verificable.
+- `NOT_APPLICABLE`: no aplica al firmware/plataforma evaluados.
+
+## Dispositivo objetivo
+- Modelo: PS4 Slim CUH-2215 (modelo indicado por el usuario)
+- Firmware: 14.04
+- Almacenamiento: 1 TB
+- Estado: stock, sin jailbreak
+"""
+
+html = r"""<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
-<title>PS4 14.04 — WebKit Lab v2</title>
+<title>PS4 14.04 Research Lab</title>
 <style>
-:root{color-scheme:dark;--bg:#10151f;--panel:#192333;--panel2:#202d40;--text:#edf3fb;--muted:#a9b8ca;--accent:#65a8ff;--ok:#55d69e;--warn:#ffcc66;--bad:#ff7777;--line:#34445b}
-*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--bg);color:var(--text);font:16px/1.5 Arial,Helvetica,sans-serif}
-main{max-width:1000px;margin:auto}header,section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:15px}
-h1{font-size:25px;margin:0 0 6px}h2{font-size:19px;margin:0 0 12px}p{color:var(--muted);margin:6px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.item{background:var(--panel2);border-radius:9px;padding:12px;min-width:0}
-.name{font-size:13px;color:var(--muted)}.value{font-weight:bold;overflow-wrap:anywhere;margin-top:4px}
-.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
-.tag{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;color:var(--accent);font-size:13px;margin:4px 5px 0 0}
-button{background:#2868b7;color:white;border:0;border-radius:8px;padding:11px 15px;font-size:15px;margin:6px 6px 0 0}
-button.secondary{background:#3a4a60}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1018;border:1px solid var(--line);border-radius:8px;padding:12px;max-height:380px;overflow:auto;color:#d8e5f5;font-size:13px}
-footer{text-align:center;color:var(--muted);font-size:12px;padding:8px}
+:root{color-scheme:dark;--bg:#10151f;--panel:#1a2432;--line:#344357;--text:#e8eef7;--muted:#9aabc0;--accent:#69a7ff;--ok:#70d6a0;--warn:#f0c36b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,Arial,sans-serif}
+main{max-width:980px;margin:auto;padding:24px}.hero,.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin:14px 0}
+h1{margin:0 0 6px;font-size:25px}h2{font-size:18px;margin:0 0 12px}.muted{color:var(--muted)}.tag{display:inline-block;border:1px solid var(--line);padding:3px 9px;border-radius:20px;color:var(--warn);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.item{padding:11px;border:1px solid var(--line);border-radius:10px}.name{font-weight:650}.value{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+button{background:#2868bd;color:white;border:0;border-radius:9px;padding:10px 14px;font-weight:650;margin:5px 7px 5px 0;cursor:pointer}
+button.secondary{background:#344357}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1119;padding:12px;border-radius:9px;color:#cbd8e8}
+footer{color:var(--muted);font-size:12px;margin-top:20px}
 </style>
 </head>
-<body>
-<main>
-<header>
-<h1>PS4 14.04 — WebKit Research Lab v2</h1>
-<p>Diagnóstico de compatibilidad del navegador. No contiene exploits, payloads ni cambios del sistema.</p>
-<span class="tag">PS4 Slim CUH-2215</span><span class="tag">Firmware objetivo 14.04</span><span class="tag">Solo pruebas benignas</span>
-</header>
-
-<section>
-<h2>Entorno del navegador</h2>
-<div class="grid">
-<div class="item"><div class="name">User-Agent</div><div class="value" id="ua">—</div></div>
-<div class="item"><div class="name">Plataforma</div><div class="value" id="platform">—</div></div>
-<div class="item"><div class="name">Idioma</div><div class="value" id="lang">—</div></div>
-<div class="item"><div class="name">Pantalla</div><div class="value" id="screen">—</div></div>
-<div class="item"><div class="name">Núcleos reportados</div><div class="value" id="cores">—</div></div>
-<div class="item"><div class="name">Memoria reportada</div><div class="value" id="memory">—</div></div>
-</div>
+<body><main>
+<section class="hero">
+  <span class="tag">DIAGNÓSTICO NO INVASIVO</span>
+  <h1>PS4 14.04 Research Lab</h1>
+  <div class="muted">PS4 Slim CUH-2215 · Firmware objetivo 14.04</div>
+  <p>Este laboratorio consulta la disponibilidad de APIs del navegador. No ejecuta exploits, no modifica memoria del kernel y no instala payloads.</p>
+  <button id="run">Ejecutar diagnóstico</button><button class="secondary" id="export">Exportar resultados TXT</button>
 </section>
-
-<section>
-<h2>Compatibilidad JavaScript y APIs</h2>
-<div class="grid" id="api-tests"></div>
-</section>
-
-<section>
-<h2>WebAssembly</h2>
-<div class="grid">
-<div class="item"><div class="name">API WebAssembly</div><div class="value" id="wasm-api">Pendiente</div></div>
-<div class="item"><div class="name">Compilación del módulo de prueba</div><div class="value" id="wasm-compile">Pendiente</div></div>
-<div class="item"><div class="name">Ejecución del módulo</div><div class="value" id="wasm-run">Pendiente</div></div>
-</div>
-<p>La prueba compila y ejecuta una función matemática mínima; no accede a memoria del sistema ni realiza explotación.</p>
-</section>
-
-<section>
-<h2>WebGL</h2>
-<div class="grid">
-<div class="item"><div class="name">WebGL 1</div><div class="value" id="gl1">Pendiente</div></div>
-<div class="item"><div class="name">WebGL 2</div><div class="value" id="gl2">Pendiente</div></div>
-<div class="item"><div class="name">Renderer</div><div class="value" id="gl-renderer">No disponible</div></div>
-<div class="item"><div class="name">Error de contexto</div><div class="value" id="gl-error">Ninguno</div></div>
-</div>
-</section>
-
-<section>
-<h2>Conectividad HTTPS</h2>
-<div class="grid">
-<div class="item"><div class="name">Página actual</div><div class="value" id="https-page">—</div></div>
-<div class="item"><div class="name">Solicitud de prueba</div><div class="value" id="https-fetch">Pendiente</div></div>
-</div>
-<p>La solicitud usa un recurso público de prueba. Si falla, puede ser por CORS, TLS o conectividad; no demuestra por sí sola un fallo de HTTPS.</p>
-</section>
-
-<section>
-<h2>Registro</h2>
-<button id="rerun">Ejecutar pruebas otra vez</button>
-<button id="copy">Copiar informe</button>
-<button class="secondary" id="download">Guardar TXT</button>
-<button class="secondary" id="clear">Limpiar registro</button>
-<pre id="log" aria-live="polite"></pre>
-</section>
-<footer>PS4-14.04-KernelLab · Diagnóstico informativo · No instala ni ejecuta jailbreak</footer>
+<section class="card"><h2>Entorno detectado</h2><div id="env" class="grid"></div></section>
+<section class="card"><h2>Capacidades del navegador</h2><div id="tests" class="grid"><div class="muted">Pulsa “Ejecutar diagnóstico”.</div></div></section>
+<section class="card"><h2>Registro</h2><pre id="log">Esperando prueba…</pre></section>
+<footer>Los resultados dependen del navegador, configuración y políticas del sistema. Una API no disponible no demuestra por sí sola una vulnerabilidad ni descarta otras superficies.</footer>
 </main>
-
 <script>
-(function(){
 "use strict";
-var lines=[];
-function el(id){return document.getElementById(id);}
-function put(id,value,cls){var n=el(id);n.textContent=value;n.className="value"+(cls?" "+cls:"");}
-function log(s){var line="["+new Date().toISOString()+"] "+s;lines.push(line);el("log").textContent=lines.join("\n");}
-function card(name,ok,detail){
- var box=document.createElement("div");box.className="item";
- var a=document.createElement("div");a.className="name";a.textContent=name;
- var b=document.createElement("div");b.className="value "+(ok?"ok":"warn");
- b.textContent=(ok?"Disponible":"No disponible")+(detail?" — "+detail:"");
- box.appendChild(a);box.appendChild(b);el("api-tests").appendChild(box);
- log(name+": "+b.textContent);
-}
-function runWasm(){
- if(typeof WebAssembly!=="object"){put("wasm-api","No disponible","warn");put("wasm-compile","No ejecutada","warn");put("wasm-run","No ejecutada","warn");log("WebAssembly API no disponible");return;}
- put("wasm-api","Disponible","ok");
- // Módulo WebAssembly mínimo: exporta add(a,b) y devuelve a+b.
- var bytes=new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
+let report = {};
+const $ = id => document.getElementById(id);
+function card(name,value){return `<div class="item"><div class="name">${name}</div><div class="value">${String(value)}</div></div>`}
+function yes(v){return v ? "Disponible" : "No disponible"}
+async function run(){
+ const ua=navigator.userAgent||"";
+ const env={
+  "User-Agent":ua,
+  "Platform":navigator.platform||"No informado",
+  "Idioma":navigator.language||"No informado",
+  "Resolución":`${screen.width} × ${screen.height}`,
+  "Online":yes(navigator.onLine),
+  "Fecha local":new Date().toString()
+ };
+ $("env").innerHTML=Object.entries(env).map(([k,v])=>card(k,v)).join("");
+ const checks={
+  "Promises":typeof Promise!=="undefined",
+  "Fetch API":typeof fetch==="function",
+  "BigInt":typeof BigInt==="function",
+  "SharedArrayBuffer":typeof SharedArrayBuffer==="function",
+  "Web Workers":typeof Worker==="function",
+  "IndexedDB":typeof indexedDB!=="undefined",
+  "Service Worker":!!(navigator.serviceWorker),
+  "requestAnimationFrame":typeof requestAnimationFrame==="function",
+  "Crypto.getRandomValues":!!(crypto&&crypto.getRandomValues),
+  "WebAssembly":typeof WebAssembly!=="undefined",
+  "WebGL 1":false,
+  "WebGL 2":false
+ };
+ let glInfo="No disponible";
  try{
-  var module=new WebAssembly.Module(bytes);
-  put("wasm-compile","Correcta","ok");log("WebAssembly: compilación correcta");
-  var instance=new WebAssembly.Instance(module);
-  var answer=instance.exports.add(19,23);
-  if(answer===42){put("wasm-run","Correcta: 19 + 23 = 42","ok");log("WebAssembly: ejecución correcta, resultado 42");}
-  else{put("wasm-run","Resultado inesperado: "+answer,"warn");log("WebAssembly: resultado inesperado "+answer);}
- }catch(e){put("wasm-compile","Falló: "+e.message,"bad");put("wasm-run","No ejecutada","warn");log("WebAssembly error: "+e.name+": "+e.message);}
-}
-function runGL(kind,id){
+  const c=document.createElement("canvas");
+  const gl=c.getContext("webgl")||c.getContext("experimental-webgl");
+  checks["WebGL 1"]=!!gl;
+  if(gl){
+   const ext=gl.getExtension("WEBGL_debug_renderer_info");
+   glInfo=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):"Contexto creado; renderer oculto";
+  }
+ }catch(e){glInfo="Error: "+e.message}
  try{
-  var canvas=document.createElement("canvas");
-  var context=canvas.getContext(kind);
-  if(!context){put(id,"No se pudo crear el contexto","warn");log(kind+": getContext devolvió null");return null;}
-  put(id,"Contexto creado","ok");log(kind+": contexto creado");
-  return context;
- }catch(e){put(id,"Error: "+e.message,"bad");put("gl-error",e.name+": "+e.message,"bad");log(kind+" error: "+e.name+": "+e.message);return null;}
+  const c2=document.createElement("canvas");
+  checks["WebGL 2"]=!!c2.getContext("webgl2");
+ }catch(e){}
+ let wasmInfo="No probado";
+ if(checks.WebAssembly){
+  try{
+   const bytes=new Uint8Array([0,97,115,109,1,0,0,0]);
+   await WebAssembly.compile(bytes); wasmInfo="Módulo mínimo compilado";
+  }catch(e){wasmInfo="Error: "+e.message}
+ } else wasmInfo="API ausente";
+ report={generated_at:new Date().toISOString(),environment:env,checks,webgl_renderer:glInfo,wasm_test:wasmInfo,
+  note:"Diagnóstico de APIs únicamente; no es una prueba de exploit ni de seguridad."};
+ $("tests").innerHTML=Object.entries(checks).map(([k,v])=>card(k,yes(v))).join("")+
+  card("WebGL renderer",glInfo)+card("Prueba WebAssembly",wasmInfo);
+ $("log").textContent=JSON.stringify(report,null,2);
 }
-function run(){
- lines=[];el("log").textContent="";el("api-tests").textContent="";
- put("ua",navigator.userAgent||"No expuesto");put("platform",navigator.platform||"No expuesta");
- put("lang",navigator.language||"No expuesto");
- put("screen",screen.width+" × "+screen.height+"; DPR "+(devicePixelRatio||"N/D"));
- put("cores",navigator.hardwareConcurrency||"No expuesto");
- put("memory",navigator.deviceMemory?navigator.deviceMemory+" GB aprox.":"No expuesta");
- log("Inicio de diagnóstico v2");
- log("Nota: User-Agent y capacidades del navegador no confirman por sí solos la versión exacta del firmware.");
- card("Promises",typeof Promise!=="undefined");
- card("Fetch API",typeof fetch==="function");
- card("WebAssembly",typeof WebAssembly==="object");
- card("SharedArrayBuffer",typeof SharedArrayBuffer==="function");
- card("BigInt",typeof BigInt==="function");
- card("Web Workers",typeof Worker==="function");
- card("IndexedDB",typeof indexedDB!=="undefined");
- card("Service Worker","serviceWorker" in navigator);
- card("requestAnimationFrame",typeof requestAnimationFrame==="function");
- card("Crypto.getRandomValues",!!(window.crypto&&typeof crypto.getRandomValues==="function"));
- card("TextEncoder",typeof TextEncoder==="function");
- card("URL API",typeof URL==="function");
- card("OffscreenCanvas",typeof OffscreenCanvas==="function");
- runWasm();
- put("gl-error","Ninguno");
- var g2=runGL("webgl2","gl2"),g1=runGL("webgl","gl1"),g=g2||g1;
- if(g){
-  var renderer="No expuesto";
-  try{var ext=g.getExtension("WEBGL_debug_renderer_info");renderer=ext?g.getParameter(ext.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER);}
-  catch(e){renderer="Acceso bloqueado";}
-  put("gl-renderer",renderer||"No expuesto");log("WebGL renderer: "+(renderer||"No expuesto"));
- }else{put("gl-renderer","No disponible","warn");}
- put("https-page",location.protocol+" ("+location.host+")");
- if(typeof fetch==="function"){
-  put("https-fetch","Probando…");
-  fetch("https://www.google.com/generate_204",{mode:"no-cors",cache:"no-store"}).then(function(){
-   put("https-fetch","Solicitud completada (respuesta opaca posible)","ok");log("HTTPS fetch: solicitud completada; respuesta no inspeccionable por no-cors.");
-  }).catch(function(e){
-   put("https-fetch","Falló: "+e.message,"warn");log("HTTPS fetch falló: "+e.name+": "+e.message);
-  });
- }else{put("https-fetch","Fetch no disponible","warn");}
- log("Pruebas síncronas terminadas");
-}
-window.addEventListener("error",function(e){log("Error JavaScript: "+e.message+" ("+e.filename+":"+e.lineno+")");});
-window.addEventListener("unhandledrejection",function(e){log("Promesa rechazada: "+String(e.reason));});
-el("rerun").addEventListener("click",run);
-el("copy").addEventListener("click",function(){
- var t=lines.join("\n");
- if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){log("Informe copiado.");}).catch(function(){log("No se pudo copiar; guarda el TXT.");});}
- else{log("Portapapeles no disponible; guarda el TXT.");}
+$("run").addEventListener("click",run);
+$("export").addEventListener("click",()=>{
+ if(!Object.keys(report).length){$("log").textContent="Ejecuta primero el diagnóstico.";return}
+ const blob=new Blob([JSON.stringify(report,null,2)],{type:"text/plain;charset=utf-8"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="ps4-14.04-diagnostic.txt";a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 });
-el("download").addEventListener("click",function(){
- var content="PS4 14.04 WebKit Research Lab v2\nUser-Agent: "+navigator.userAgent+"\n\n"+lines.join("\n");
- var blob=new Blob([content],{type:"text/plain;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
- a.href=url;a.download="ps4-14.04-diagnostic-v2.txt";document.body.appendChild(a);a.click();document.body.removeChild(a);
- setTimeout(function(){URL.revokeObjectURL(url);},1000);
-});
-el("clear").addEventListener("click",function(){lines=[];el("log").textContent="";});
 run();
-}());
-</script>
-</body>
-</html>
+</script></body></html>
+"""
+
+offsets = """field,firmware,module_or_binary,offset_or_value,evidence_source,method,confidence,status,notes
+prison0,14.04,,,,,UNVERIFIED,UNVERIFIED,No offset supplied until supported by binary evidence
+ucred,14.04,,,,,UNVERIFIED,UNVERIFIED,Record field layout only with reliable source
+sysent,14.04,,,,,UNVERIFIED,UNVERIFIED,Do not infer syscall numbering from Linux
+stack_pivot,14.04,,,,,UNVERIFIED,UNVERIFIED,Do not execute unverified gadgets
+"""
+
+log = """# Bitácora de investigación
+
+## Objetivo
+Evaluar documentación pública sobre PS4 firmware 14.04 sin modificar la consola.
+
+## Configuración objetivo
+- PS4 Slim CUH-2215
+- Firmware 14.04
+- 1 TB
+- Estado stock, sin jailbreak
+
+## Observaciones previas del navegador
+El usuario informó:
+- Promises, Fetch, BigInt, Web Workers, requestAnimationFrame y Crypto.getRandomValues disponibles.
+- SharedArrayBuffer, IndexedDB, Service Worker y WebGL no disponibles.
+- En la prueba posterior: WebAssembly no disponible, WebGL 1/2 `getContext` devolvió null y Fetch HTTPS completó una solicitud `no-cors`.
+- User-Agent informado: `Mozilla/5.0 (Playstation;Playstation 4/14.04) AppleWebkit/605.1.15(KHTML, like Gecko) Version/17.0 Safari/605.1.15`
+
+Estos datos son observaciones del navegador, no evidencia de una vulnerabilidad.
+
+## Preguntas abiertas
+1. ¿Qué binarios exactos corresponden al firmware objetivo y cómo se verifican sus hashes?
+2. ¿Qué afirmaciones del README de Mansoor0x están respaldadas por fuentes independientes?
+3. ¿Qué cambios de seguridad se documentan entre 14.02 y 14.04?
+4. ¿Qué resultados pueden reproducirse sin ejecutar código de explotación?
+
+## Registro de resultados
+Añadir fecha, procedimiento, entorno, resultado bruto y evidencia adjunta para cada prueba.
+"""
+
+sources = """# Revisión inicial de fuentes
+
+## 1. mansoor0x/ps4-ps5-kernel-exploitation
+URL: https://github.com/mansoor0x/ps4-ps5-kernel-exploitation
+
+El repositorio consultado presenta un README técnico, sin código de exploit en su lista de archivos. Sus offsets y ejemplos se clasifican como `UNVERIFIED` hasta que exista evidencia del binario exacto y referencias reproducibles.
+
+## 2. ConsoleMods PS4 Exploit Chart
+URL: https://consolemods.org/wiki/PS4:Exploit_Chart
+
+La tabla consultada indica que para firmware 14.04 no hay exploit público de userland ni de kernel. La tabla distingue los firmwares 14.00, 14.02 y 14.04.
+
+## 3. hit2345/Peabl
+URL: https://github.com/hit2345/Peabl
+
+El README afirma compatibilidad 14.04, pero la página consultada mostraba un solo commit y una estrella. El propio estado descrito deja etapas como “in progress” y “pending”. Clasificación: `UNVERIFIED`. No ejecutar sus binarios o scripts en la consola.
+
+## Criterio
+No considerar un repositorio funcional solo por su título, README, número de descargas o claims de compatibilidad. Exigir historial, código revisable, pruebas independientes, firmware exacto y resultados reproducibles.
+"""
+
+(base / "README.md").write_text(readme, encoding="utf-8")
+(base / "lab" / "index.html").write_text(html, encoding="utf-8")
+(base / "data" / "offsets-template.csv").write_text(offsets, encoding="utf-8")
+(base / "docs" / "research-log.md").write_text(log, encoding="utf-8")
+(base / "docs" / "source-review.md").write_text(sources, encoding="utf-8")
+
+zip_path = Path("/mnt/data/PS4-14.04-Research-v1.zip")
+with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    for p in base.rglob("*"):
+        if p.is_file():
+            z.write(p, p.relative_to(base.parent))
+print(f"Proyecto creado: {zip_path}")
+print(f"Archivos: {sum(1 for p in base.rglob('*') if p.is_file())}")
